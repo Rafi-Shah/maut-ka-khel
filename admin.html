@@ -668,19 +668,21 @@
     </div>
 
     <h1 style="font-family:'Fraunces',serif; font-size:2rem; font-weight:500; margin-bottom:0.4rem;">Sign In</h1>
-    <p style="font-size:0.88rem; color:var(--text-dim); margin-bottom:1.8rem;">Enter your admin passcode to manage deadlines and courses.</p>
+    <p style="font-size:0.88rem; color:var(--text-dim); margin-bottom:1.5rem;">Enter your Reminder account password or admin passcode.</p>
+
+    <div id="activeReminderHint" style="display:none; background:rgba(227,161,61,0.08); border:1px solid rgba(227,161,61,0.25); color:var(--text-dim); padding:0.55rem 0.85rem; border-radius:8px; font-size:0.78rem; font-family:'JetBrains Mono',monospace; margin-bottom:1.1rem;"></div>
 
     <div id="loginError" style="display:none; background:var(--danger-dim); border:1px solid rgba(224,108,117,0.3); color:var(--danger); padding:0.75rem 1rem; border-radius:8px; font-size:0.85rem; margin-bottom:1.2rem;">
-      ⚠️ Invalid admin passcode. Please try again!
+      ⚠️ Invalid password. Please try again!
     </div>
 
     <form id="loginForm" autocomplete="off">
       <div class="form-group">
-        <label for="passcodeInput">Admin Passcode</label>
-        <input type="password" id="passcodeInput" class="form-control" placeholder="Enter admin passcode" autocomplete="new-password" required autofocus value="">
+        <label for="passcodeInput">Password / Passcode</label>
+        <input type="password" id="passcodeInput" class="form-control" placeholder="Enter your password" autocomplete="current-password" required autofocus value="">
       </div>
 
-      <button type="submit" class="btn btn-primary" style="width:100%; padding:0.85rem; justify-content:center; margin-top:0.6rem;">
+      <button type="submit" id="loginSubmitBtn" class="btn btn-primary" style="width:100%; padding:0.85rem; justify-content:center; margin-top:0.6rem;">
         <span>Sign In to Portal</span>
         <span>→</span>
       </button>
@@ -931,6 +933,31 @@
 
     <!-- TAB 5: Security -->
     <section id="tab-security" class="section-content">
+      <div class="settings-panel" style="margin-bottom: 1.5rem;">
+        <h2 style="font-family:'Fraunces',serif; font-size:1.4rem; margin-bottom: 0.4rem;">Authorized Portal Accounts</h2>
+        <p style="font-size:0.85rem; color:var(--text-dim); margin-bottom: 1.4rem;">
+          Allow specific Reminder email accounts (e.g., 2 teammates) to sign into this Control Portal using their own email &amp; password.
+        </p>
+
+        <form id="adminAccessForm">
+          <div class="form-group">
+            <label for="adminEmailsInput">Allowed Email Addresses (comma or new-line separated)</label>
+            <textarea id="adminEmailsInput" class="form-control" rows="3" placeholder="user1@gmail.com&#10;user2@gmail.com"></textarea>
+          </div>
+
+          <div class="form-group" style="display:flex; align-items:flex-start; gap:0.6rem;">
+            <input type="checkbox" id="allowAnyAccountInput" style="width:18px; height:18px; margin-top:2px; accent-color:var(--amber);">
+            <label for="allowAnyAccountInput" style="margin:0; text-transform:none; cursor:pointer; font-size:0.85rem; color:var(--text);">
+              Allow any registered Reminder email account to sign into Control Portal (only enable if this site is private)
+            </label>
+          </div>
+
+          <button type="submit" class="btn btn-primary">
+            <span>Save Authorized Accounts</span>
+          </button>
+        </form>
+      </div>
+
       <div class="settings-panel">
         <h2 style="font-family:'Fraunces',serif; font-size:1.4rem; margin-bottom: 0.4rem;">Admin Passcode</h2>
         <p style="font-size:0.85rem; color:var(--text-dim); margin-bottom: 1.8rem;">Change the password required to access this portal.</p>
@@ -1059,7 +1086,12 @@ import {
   resetDatabaseToDefaults
 } from "./js/supabase-client.js";
 import { getSupabaseConfig, saveSupabaseConfig, clearSupabaseConfig } from "./js/config.js";
-import { registerServiceWorker, notifyTaskCompletedIfEnabled } from "./js/notifications.js";
+import {
+  registerServiceWorker,
+  notifyTaskCompletedIfEnabled,
+  signInNotificationAccount,
+  getAuthSession
+} from "./js/notifications.js";
 import { createNotificationSettingsController } from "./js/notification-ui.js";
 
 let state = {
@@ -1069,12 +1101,26 @@ let state = {
   isLive: false
 };
 
+function parseAllowedAdminEmails(raw) {
+  return String(raw || '')
+    .split(/[\s,;]+/)
+    .map(s => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function isEmailAuthorizedForPortal(email, settings) {
+  if (!email) return false;
+  if (settings && settings.admin_allow_any_account === '1') return true;
+  const list = parseAllowedAdminEmails(settings && settings.admin_emails);
+  return list.includes(email.trim().toLowerCase());
+}
+
 // Check Auth
 function isAuthenticated() {
   return sessionStorage.getItem('maut_admin_auth') === 'true';
 }
 
-function checkAuthState() {
+async function checkAuthState() {
   if (isAuthenticated()) {
     document.getElementById('authScreen').style.display = 'none';
     document.getElementById('portalScreen').style.display = 'flex';
@@ -1084,25 +1130,75 @@ function checkAuthState() {
     document.getElementById('portalScreen').style.display = 'none';
     const passInput = document.getElementById('passcodeInput');
     if (passInput) passInput.value = '';
+    const session = await getAuthSession();
+    const hint = document.getElementById('activeReminderHint');
+    if (hint) {
+      if (session?.user?.email) {
+        hint.textContent = 'Reminder account: ' + session.user.email;
+        hint.style.display = 'block';
+      } else {
+        hint.style.display = 'none';
+      }
+    }
   }
 }
 
-// Login
+function showLoginError(msg) {
+  const el = document.getElementById('loginError');
+  el.textContent = '⚠️ ' + msg;
+  el.style.display = 'block';
+}
+
+// Single-password Login (matches Admin Passcode OR any Authorized Reminder Account password)
 document.getElementById('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const inputPass = document.getElementById('passcodeInput').value;
-  
-  // Fetch current passcode
-  const data = await fetchAllData();
-  const correctPass = (data.settings && data.settings.admin_passcode) || 'admin123';
+  const submitBtn = document.getElementById('loginSubmitBtn');
+  submitBtn.disabled = true;
+  document.getElementById('loginError').style.display = 'none';
 
-  if (inputPass === correctPass) {
-    sessionStorage.setItem('maut_admin_auth', 'true');
-    document.getElementById('loginError').style.display = 'none';
-    checkAuthState();
-    showToast("Signed in successfully!");
-  } else {
-    document.getElementById('loginError').style.display = 'block';
+  try {
+    const data = await fetchAllData();
+    const correctPass = (data.settings && data.settings.admin_passcode) || 'admin123';
+
+    // 1. Check Admin Passcode
+    if (inputPass === correctPass) {
+      sessionStorage.setItem('maut_admin_auth', 'true');
+      checkAuthState();
+      showToast("Signed in successfully!");
+      return;
+    }
+
+    // 2. Check Authorized Reminder Accounts using only the password
+    const candidates = [];
+    const session = await getAuthSession();
+    if (session?.user?.email && isEmailAuthorizedForPortal(session.user.email, data.settings)) {
+      candidates.push(session.user.email.toLowerCase());
+    }
+    for (const email of parseAllowedAdminEmails(data.settings?.admin_emails).slice(0, 5)) {
+      if (!candidates.includes(email)) candidates.push(email);
+    }
+
+    for (const email of candidates) {
+      try {
+        await signInNotificationAccount(email, inputPass);
+        sessionStorage.setItem('maut_admin_auth', 'true');
+        checkAuthState();
+        if (adminNotifController) adminNotifController.refresh();
+        showToast("Signed in as " + email + "!");
+        return;
+      } catch {
+        // Try next authorized account
+      }
+    }
+
+    if (candidates.length === 0) {
+      showLoginError("Invalid passcode. To enable Reminder passwords here, sign in once with your passcode and add emails under Security & Passcode.");
+    } else {
+      showLoginError("Invalid password. Please try again!");
+    }
+  } finally {
+    submitBtn.disabled = false;
   }
 });
 
@@ -1182,6 +1278,7 @@ async function loadData() {
   renderTasksTable();
   populateSettingsForm();
   populateDbForm();
+  populateSecurityAccessForm();
   updateDatabaseStatusUI(data);
   if (adminNotifController) {
     adminNotifController.render();
@@ -1641,7 +1738,35 @@ window.disconnectSupabase = function() {
   }
 };
 
-// Security Form
+// Security Forms
+function populateSecurityAccessForm() {
+  const emailsEl = document.getElementById('adminEmailsInput');
+  const anyEl = document.getElementById('allowAnyAccountInput');
+  if (emailsEl) {
+    emailsEl.value = parseAllowedAdminEmails(state.settings.admin_emails).join('\n');
+  }
+  if (anyEl) {
+    anyEl.checked = state.settings.admin_allow_any_account === '1';
+  }
+}
+
+document.getElementById('adminAccessForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const emails = parseAllowedAdminEmails(document.getElementById('adminEmailsInput').value);
+  const allowAny = document.getElementById('allowAnyAccountInput').checked ? '1' : '0';
+
+  try {
+    await saveSettings({
+      admin_emails: emails.join(','),
+      admin_allow_any_account: allowAny
+    });
+    showToast('Authorized portal accounts saved!');
+    await loadData();
+  } catch (err) {
+    showToast('Failed to save authorized accounts: ' + err.message, true);
+  }
+});
+
 document.getElementById('passcodeForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const currentPass = (state.settings && state.settings.admin_passcode) || 'admin123';
