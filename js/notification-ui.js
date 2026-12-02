@@ -11,6 +11,7 @@ import {
   signInNotificationAccount,
   signUpNotificationAccount,
   signOutNotificationAccount,
+  changeNotificationAccountPassword,
   getCurrentBrowserSubscription,
   enablePushForCurrentDevice,
   disablePushForCurrentDevice,
@@ -672,6 +673,33 @@ export function createNotificationSettingsController({
               </div>
             `}
           </div>
+
+          <!-- Change Account Password -->
+          <div class="notif-card">
+            <div class="notif-card-title">Change Account Password</div>
+            <div class="notif-card-sub">
+              Update the password for <strong style="color:#e8e4d8;">${escapeHtml(session.user.email || '')}</strong>. This updates your password for both Reminders and Control Portal (if authorized).
+            </div>
+            <form data-form="change-password">
+              <div class="notif-row-2">
+                <div class="notif-field">
+                  <label class="notif-lbl">Current Password</label>
+                  <input type="password" class="notif-input" name="current_password" required autocomplete="current-password" placeholder="Current password">
+                </div>
+                <div class="notif-field">
+                  <label class="notif-lbl">New Password</label>
+                  <input type="password" class="notif-input" name="new_password" required minlength="6" autocomplete="new-password" placeholder="Minimum 6 characters">
+                </div>
+                <div class="notif-field">
+                  <label class="notif-lbl">Confirm New Password</label>
+                  <input type="password" class="notif-input" name="confirm_password" required minlength="6" autocomplete="new-password" placeholder="Re-enter new password">
+                </div>
+              </div>
+              <button type="submit" class="notif-btn" ${state.busy ? 'disabled' : ''}>
+                Update Account Password
+              </button>
+            </form>
+          </div>
         `}
       </div>
     `;
@@ -727,6 +755,38 @@ export function createNotificationSettingsController({
         await signOutNotificationAccount();
         state.feedback = { type: 'info', text: 'Signed out of Notification Account.' };
         await refresh();
+      });
+    }
+
+    const changePassForm = container.querySelector('[data-form="change-password"]');
+    if (changePassForm) {
+      changePassForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fd = new FormData(changePassForm);
+        const currentPass = String(fd.get('current_password') || '');
+        const newPass = String(fd.get('new_password') || '');
+        const confirmPass = String(fd.get('confirm_password') || '');
+
+        if (newPass !== confirmPass) {
+          notifyFeedback('error', 'New passwords do not match.');
+          return;
+        }
+        if (newPass.length < 6) {
+          notifyFeedback('error', 'New password must be at least 6 characters.');
+          return;
+        }
+
+        state.busy = true;
+        render();
+        try {
+          await changeNotificationAccountPassword(currentPass, newPass);
+          notifyFeedback('success', 'Account password updated! Use your new password for Reminders and Control Portal.');
+        } catch (err) {
+          notifyFeedback('error', err.message || 'Could not update password.');
+        } finally {
+          state.busy = false;
+          render();
+        }
       });
     }
 

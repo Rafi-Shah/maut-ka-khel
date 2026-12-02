@@ -192,6 +192,28 @@ export async function signOutNotificationAccount() {
   await client.auth.signOut();
 }
 
+export async function changeNotificationAccountPassword(currentPassword, newPassword) {
+  const client = getClient();
+  if (!client) throw new Error('Supabase is not configured.');
+  const session = await getAuthSession();
+  if (!session?.user?.email) {
+    throw new Error('Sign in to your account first.');
+  }
+  if (!newPassword || newPassword.length < 6) {
+    throw new Error('New password must be at least 6 characters.');
+  }
+  // Verify current password before updating
+  const { error: verifyErr } = await client.auth.signInWithPassword({
+    email: session.user.email,
+    password: currentPassword
+  });
+  if (verifyErr) {
+    throw new Error('Current password is incorrect.');
+  }
+  const { error } = await client.auth.updateUser({ password: newPassword });
+  if (error) throw error;
+}
+
 export function onAuthStateChanged(callback) {
   const client = getClient();
   if (!client) return null;
