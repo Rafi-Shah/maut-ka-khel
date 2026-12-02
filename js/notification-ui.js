@@ -366,7 +366,7 @@ export function createNotificationSettingsController({
         const [devices, prefs, queue] = await Promise.all([
           fetchUserDevices(),
           fetchNotificationPreferences(),
-          fetchNotificationQueue(12)
+          fetchNotificationQueue(25)
         ]);
         state.devices = devices;
         state.prefs = prefs;

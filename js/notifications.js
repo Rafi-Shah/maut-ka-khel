@@ -495,21 +495,32 @@ export async function saveNotificationPreferences(prefs) {
   return data;
 }
 
-export async function fetchNotificationQueue(limit = 15) {
+export async function fetchNotificationQueue(limit = 20) {
   const client = getClient();
   const session = await getAuthSession();
   if (!client || !session?.user) return [];
 
-  const { data, error } = await client
-    .from('notification_queue')
-    .select('id, task_id, notification_type, title, body, scheduled_for, status, sent_at, last_error')
-    .eq('user_id', session.user.id)
-    .in('status', ['pending', 'sent', 'failed'])
-    .order('scheduled_for', { ascending: false })
-    .limit(limit);
+  const [pendingRes, recentRes] = await Promise.all([
+    client
+      .from('notification_queue')
+      .select('id, task_id, notification_type, title, body, scheduled_for, status, sent_at, last_error')
+      .eq('user_id', session.user.id)
+      .eq('status', 'pending')
+      .order('scheduled_for', { ascending: true })
+      .limit(limit),
+    client
+      .from('notification_queue')
+      .select('id, task_id, notification_type, title, body, scheduled_for, status, sent_at, last_error')
+      .eq('user_id', session.user.id)
+      .in('status', ['sent', 'failed'])
+      .order('scheduled_for', { ascending: false })
+      .limit(6)
+  ]);
 
-  if (error) throw error;
-  return data || [];
+  if (pendingRes.error) throw pendingRes.error;
+  if (recentRes.error) throw recentRes.error;
+
+  return [...(pendingRes.data || []), ...(recentRes.data || [])];
 }
 
 // ---------- Edge Function Calls ----------
