@@ -4,6 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0c110e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Routine">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <title>Admin Portal — Maut Ka Khel</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -751,6 +757,9 @@
       <button class="tab-btn" data-tab="tab-settings">
         <span>⚙️ Site Settings</span>
       </button>
+      <button class="tab-btn" data-tab="tab-notifications">
+        <span>🔔 Notifications</span>
+      </button>
       <button class="tab-btn" data-tab="tab-database">
         <span>⚡ Cloud Database</span>
       </button>
@@ -856,7 +865,12 @@
       </div>
     </section>
 
-    <!-- TAB 4: Cloud Database (Supabase) -->
+    <!-- TAB 4: Notifications -->
+    <section id="tab-notifications" class="section-content">
+      <div style="max-width: 780px;" id="adminNotifContainer"></div>
+    </section>
+
+    <!-- TAB 5: Cloud Database (Supabase) -->
     <section id="tab-database" class="section-content">
       <div class="settings-panel">
         <h2 style="font-family:'Fraunces',serif; font-size:1.4rem; margin-bottom: 0.4rem;">⚡ Cloud Database (Supabase)</h2>
@@ -967,9 +981,15 @@
         <input type="text" id="taskTitleInput" class="form-control" placeholder="e.g. Lab report 3, Presentation, CT-2" required>
       </div>
 
-      <div class="form-group">
-        <label for="taskDateInput">Due Date</label>
-        <input type="date" id="taskDateInput" class="form-control" required>
+      <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 0.85rem;">
+        <div class="form-group">
+          <label for="taskDateInput">Due Date</label>
+          <input type="date" id="taskDateInput" class="form-control" required>
+        </div>
+        <div class="form-group">
+          <label for="taskTimeInput">Due Time</label>
+          <input type="time" id="taskTimeInput" class="form-control" value="23:59" required>
+        </div>
       </div>
 
       <div class="form-group" style="display:flex; align-items:center; gap:0.6rem; margin-top:0.4rem;">
@@ -1039,6 +1059,8 @@ import {
   resetDatabaseToDefaults
 } from "./js/supabase-client.js";
 import { getSupabaseConfig, saveSupabaseConfig, clearSupabaseConfig } from "./js/config.js";
+import { registerServiceWorker, notifyTaskCompletedIfEnabled } from "./js/notifications.js";
+import { createNotificationSettingsController } from "./js/notification-ui.js";
 
 let state = {
   courses: [],
@@ -1133,6 +1155,7 @@ document.getElementById('courseColorHex').addEventListener('input', (e) => {
 });
 
 // Tabs
+let adminNotifController = null;
 document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
@@ -1140,6 +1163,9 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.classList.add('active');
     const target = btn.getAttribute('data-tab');
     document.getElementById(target).classList.add('active');
+    if (target === 'tab-notifications' && adminNotifController) {
+      adminNotifController.refresh();
+    }
   });
 });
 
@@ -1157,6 +1183,9 @@ async function loadData() {
   populateSettingsForm();
   populateDbForm();
   updateDatabaseStatusUI(data);
+  if (adminNotifController) {
+    adminNotifController.render();
+  }
 }
 
 function updateDatabaseStatusUI(data) {
@@ -1324,6 +1353,7 @@ function renderTasksTable() {
         </td>
         <td style="font-family:'JetBrains Mono',monospace; font-size:0.85rem; white-space:nowrap;">
           <strong>${formatDate(t.deadline_date)}</strong>
+          <div style="font-size:0.72rem; color:var(--text-dim); margin-top:2px;">${escapeHtml((t.deadline_time || '23:59').slice(0, 5))}</div>
         </td>
         <td>
           <span class="course-pill" style="background:${course.dim_color}; color:${course.color}; border:1px solid ${course.color}40;">
@@ -1370,6 +1400,7 @@ window.openAddTaskModal = function() {
   document.getElementById('taskId').value = '';
   document.getElementById('taskTitleInput').value = '';
   document.getElementById('taskDateInput').value = new Date().toISOString().split('T')[0];
+  document.getElementById('taskTimeInput').value = '23:59';
   document.getElementById('taskDoneInput').checked = false;
   if (state.courses.length > 0) {
     document.getElementById('taskCourseSelect').value = state.courses[0].code;
@@ -1385,6 +1416,7 @@ window.openEditTaskModal = function(id) {
   document.getElementById('taskCourseSelect').value = t.course_code;
   document.getElementById('taskTitleInput').value = t.title;
   document.getElementById('taskDateInput').value = t.deadline_date;
+  document.getElementById('taskTimeInput').value = (t.deadline_time || '23:59').slice(0, 5);
   document.getElementById('taskDoneInput').checked = !!t.is_done;
   document.getElementById('taskModal').classList.add('open');
 };
@@ -1395,14 +1427,15 @@ document.getElementById('taskForm').addEventListener('submit', async (e) => {
   const course_code = document.getElementById('taskCourseSelect').value;
   const title = document.getElementById('taskTitleInput').value.trim();
   const deadline_date = document.getElementById('taskDateInput').value;
+  const deadline_time = document.getElementById('taskTimeInput').value || '23:59';
   const is_done = document.getElementById('taskDoneInput').checked;
 
   try {
     if (id) {
-      await updateTask(id, { course_code, title, deadline_date, is_done });
+      await updateTask(id, { course_code, title, deadline_date, deadline_time, is_done });
       showToast('Deadline updated successfully!');
     } else {
-      await addTask({ course_code, title, deadline_date, is_done });
+      await addTask({ course_code, title, deadline_date, deadline_time, is_done });
       showToast('Deadline added successfully!');
     }
     closeModal('taskModal');
@@ -1421,6 +1454,9 @@ window.handleToggleTask = async function(id, is_done) {
     updateStats();
 
     await toggleTaskDone(id, is_done);
+    if (is_done) {
+      notifyTaskCompletedIfEnabled(id);
+    }
     await loadData();
     showToast(is_done ? 'Marked as completed' : 'Marked as pending');
   } catch (err) {
@@ -1643,6 +1679,14 @@ subscribeToChanges(() => {
 });
 
 // Start
+registerServiceWorker();
+adminNotifController = createNotificationSettingsController({
+  container: document.getElementById('adminNotifContainer'),
+  getSettingsMap: () => state.settings,
+  isAdmin: true,
+  onToast: (msg, isErr) => showToast(msg, isErr)
+});
+adminNotifController.refresh();
 checkAuthState();
 </script>
 </body>

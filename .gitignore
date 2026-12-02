@@ -1,0 +1,11 @@
+# Environment & Secrets (never commit!)
+.env
+.env.*
+*.local
+.supabase/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+node_modules/

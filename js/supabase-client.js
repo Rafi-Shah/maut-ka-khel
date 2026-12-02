@@ -180,15 +180,28 @@ export async function fetchAllData() {
 }
 
 // Task Actions
-export async function addTask({ course_code, title, deadline_date, is_done }) {
+export async function addTask({ course_code, title, deadline_date, deadline_time = '23:59:00', is_done }) {
   const client = getClient();
   const task_uid = `${course_code}-${Date.now()}`;
+  const normalizedTime = deadline_time
+    ? (deadline_time.length === 5 ? `${deadline_time}:00` : deadline_time)
+    : '23:59:00';
   let newTask = null;
 
   if (client) {
-    const { data, error } = await client.from('tasks').insert([
-      { task_uid, course_code, title, deadline_date, is_done: !!is_done }
+    let { data, error } = await client.from('tasks').insert([
+      { task_uid, course_code, title, deadline_date, deadline_time: normalizedTime, is_done: !!is_done }
     ]).select();
+
+    // Backward-compatible fallback if deadline_time migration has not been applied yet
+    if (error && /deadline_time/i.test(error.message || '')) {
+      const retry = await client.from('tasks').insert([
+        { task_uid, course_code, title, deadline_date, is_done: !!is_done }
+      ]).select();
+      data = retry.data;
+      error = retry.error;
+    }
+
     if (error) throw error;
     newTask = data[0];
   } else {
@@ -198,6 +211,7 @@ export async function addTask({ course_code, title, deadline_date, is_done }) {
       course_code,
       title,
       deadline_date,
+      deadline_time: normalizedTime,
       is_done: !!is_done
     };
   }
@@ -210,22 +224,26 @@ export async function addTask({ course_code, title, deadline_date, is_done }) {
   return newTask;
 }
 
-export async function updateTask(id, { course_code, title, deadline_date, is_done }) {
+export async function updateTask(id, { course_code, title, deadline_date, deadline_time, is_done }) {
   const client = getClient();
   const payload = { course_code, title, deadline_date };
+  if (deadline_time !== undefined && deadline_time !== null && deadline_time !== '') {
+    payload.deadline_time = deadline_time.length === 5 ? `${deadline_time}:00` : deadline_time;
+  }
   if (is_done !== undefined) payload.is_done = is_done;
 
   if (client) {
     const isNum = typeof id === 'number' || (!isNaN(Number(id)) && String(Number(id)) === String(id).trim());
-    let error = null;
-    if (isNum) {
-      const res = await client.from('tasks').update(payload).eq('id', Number(id));
-      error = res.error;
-    } else {
-      const res = await client.from('tasks').update(payload).eq('task_uid', String(id));
-      error = res.error;
+    const col = isNum ? 'id' : 'task_uid';
+    const val = isNum ? Number(id) : String(id);
+
+    let res = await client.from('tasks').update(payload).eq(col, val);
+    if (res.error && /deadline_time/i.test(res.error.message || '')) {
+      const fallbackPayload = { ...payload };
+      delete fallbackPayload.deadline_time;
+      res = await client.from('tasks').update(fallbackPayload).eq(col, val);
     }
-    if (error) throw error;
+    if (res.error) throw res.error;
   }
 
   // Update local cache

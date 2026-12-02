@@ -1,0 +1,7 @@
+project_id = "ttsfmbshanyieohqwbey"
+
+[functions.process-notifications]
+verify_jwt = false
+
+[functions.send-push]
+verify_jwt = false

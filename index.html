@@ -4,6 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#0f1512">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Routine">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <title>Semester Ledger — Deadlines</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -423,12 +431,74 @@
   @media (prefers-reduced-motion: reduce) {
     * { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
   }
+
+  /* Notification Drawer Modal & Task Highlight */
+  .top-actions { display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap; }
+  .notif-trigger-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--text-dim2);
+    display: inline-block;
+  }
+  .notif-trigger-dot.active { background: var(--done); box-shadow: 0 0 8px var(--done); }
+  .notif-modal-backdrop {
+    position: fixed; inset: 0;
+    background: rgba(0, 0, 0, 0.78);
+    backdrop-filter: blur(6px);
+    z-index: 9999;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+  }
+  .notif-modal-backdrop.open { display: flex; }
+  .notif-modal-dialog {
+    background: #0f1512;
+    border: 1px solid var(--line-strong);
+    border-radius: 14px;
+    width: 100%;
+    max-width: 720px;
+    max-height: 88vh;
+    overflow-y: auto;
+    padding: 1.4rem;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  }
+  .notif-modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 1rem;
+    padding-bottom: 0.8rem;
+    border-bottom: 1px solid var(--line);
+  }
+  .notif-modal-title {
+    font-family: 'Fraunces', serif;
+    font-size: 1.4rem;
+    font-weight: 500;
+  }
+  .notif-modal-close {
+    background: none; border: none; color: var(--text-dim2);
+    font-size: 1.3rem; cursor: pointer; padding: 0.25rem 0.5rem;
+  }
+  .notif-modal-close:hover { color: var(--text); }
+  .card.task-highlight {
+    box-shadow: 0 0 0 2px var(--amber), 0 0 22px rgba(227, 161, 61, 0.35);
+    background: #232d26;
+  }
 </style>
 </head>
 <body>
 
 <div class="top-bar">
-  <div></div>
+  <div class="top-actions">
+    <button type="button" id="openNotifModalBtn" class="portal-link-btn" style="cursor:pointer;">
+      <span class="notif-trigger-dot" id="notifTriggerDot"></span>
+      <span>🔔 Reminders</span>
+    </button>
+    <button type="button" id="pwaInstallBtn" class="portal-link-btn" style="display:none; cursor:pointer;">
+      <span>📲</span>
+      <span>Install App</span>
+    </button>
+  </div>
   <a href="admin.html" class="portal-link-btn">
     <span>🔒</span>
     <span>Control Portal</span>
@@ -472,8 +542,21 @@
   <span><a href="admin.html">Control Portal</a></span>
 </footer>
 
+<!-- Notification Settings Modal -->
+<div class="notif-modal-backdrop" id="notifModal" aria-hidden="true">
+  <div class="notif-modal-dialog" role="dialog" aria-modal="true" aria-label="Notification Settings">
+    <div class="notif-modal-header">
+      <div class="notif-modal-title">🔔 Notification Settings</div>
+      <button type="button" class="notif-modal-close" id="closeNotifModalBtn" aria-label="Close">✕</button>
+    </div>
+    <div id="indexNotifContainer"></div>
+  </div>
+</div>
+
 <script type="module">
 import { fetchAllData, toggleTaskDone, subscribeToChanges } from "./js/supabase-client.js";
+import { registerServiceWorker, notifyTaskCompletedIfEnabled } from "./js/notifications.js";
+import { createNotificationSettingsController } from "./js/notification-ui.js";
 
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
@@ -645,6 +728,9 @@ rowsEl.addEventListener('click', async (e) => {
 
   try {
     await toggleTaskDone(id, nextVal);
+    if (nextVal) {
+      notifyTaskCompletedIfEnabled(id);
+    }
   } catch (err) {
     console.error("Failed to sync toggle:", err);
     task.is_done = !nextVal;
@@ -689,6 +775,89 @@ async function load() {
 
 // Initial load
 await load();
+
+// Register single unified Service Worker & Notification Settings controller
+registerServiceWorker();
+
+const notifModal = document.getElementById('notifModal');
+const notifTriggerDot = document.getElementById('notifTriggerDot');
+const notifController = createNotificationSettingsController({
+  container: document.getElementById('indexNotifContainer'),
+  getSettingsMap: () => state.settings,
+  isAdmin: false,
+  onStatusChange: ({ subscribed }) => {
+    if (subscribed) notifTriggerDot.classList.add('active');
+    else notifTriggerDot.classList.remove('active');
+  }
+});
+
+document.getElementById('openNotifModalBtn').addEventListener('click', () => {
+  notifModal.classList.add('open');
+  notifModal.setAttribute('aria-hidden', 'false');
+  notifController.refresh();
+});
+
+document.getElementById('closeNotifModalBtn').addEventListener('click', () => {
+  notifModal.classList.remove('open');
+  notifModal.setAttribute('aria-hidden', 'true');
+});
+
+notifModal.addEventListener('click', (e) => {
+  if (e.target === notifModal) {
+    notifModal.classList.remove('open');
+    notifModal.setAttribute('aria-hidden', 'true');
+  }
+});
+
+// Check initial notification status dot
+notifController.refresh();
+
+// PWA Install Prompt (Android Chrome / Desktop Chromium)
+let deferredInstallPrompt = null;
+const pwaInstallBtn = document.getElementById('pwaInstallBtn');
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  pwaInstallBtn.style.display = 'inline-flex';
+});
+pwaInstallBtn.addEventListener('click', async () => {
+  if (!deferredInstallPrompt) return;
+  deferredInstallPrompt.prompt();
+  await deferredInstallPrompt.userChoice;
+  deferredInstallPrompt = null;
+  pwaInstallBtn.style.display = 'none';
+});
+window.addEventListener('appinstalled', () => {
+  pwaInstallBtn.style.display = 'none';
+  deferredInstallPrompt = null;
+});
+
+// Focus & highlight task when opened from a push notification (?task=<id>)
+function focusTaskById(taskId) {
+  if (!taskId) return;
+  const card = rowsEl.querySelector(`.card[data-id="${CSS.escape(String(taskId))}"]`);
+  if (!card) return;
+  const row = card.closest('.row');
+  if (row) row.classList.add('visible');
+  card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  card.classList.add('task-highlight');
+  setTimeout(() => card.classList.remove('task-highlight'), 4000);
+}
+
+const initialTaskParam = new URLSearchParams(window.location.search).get('task');
+if (initialTaskParam) {
+  setTimeout(() => focusTaskById(initialTaskParam), 250);
+}
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    if (event.data?.type === 'NOTIFICATION_CLICK' && event.data.taskId) {
+      focusTaskById(event.data.taskId);
+    } else if (event.data?.type === 'PUSH_SUBSCRIPTION_CHANGED') {
+      notifController.refresh();
+    }
+  });
+}
 
 // Realtime subscription
 subscribeToChanges(async (table) => {
