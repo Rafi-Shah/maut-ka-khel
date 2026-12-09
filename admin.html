@@ -369,6 +369,41 @@
       display: flex; justify-content: flex-end; gap: 0.65rem;
       margin-top: 1.6rem;
     }
+    .confirm-task-preview {
+      background: #141c17;
+      border: 1px solid var(--card-border);
+      border-left: 3px solid var(--course-color, var(--amber));
+      border-radius: 9px;
+      padding: 0.75rem 0.9rem;
+      margin-top: 0.9rem;
+    }
+    .confirm-task-course {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.7rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--course-color, var(--amber));
+      margin-bottom: 0.2rem;
+    }
+    .confirm-task-title {
+      font-size: 0.96rem;
+      font-weight: 500;
+      color: var(--text);
+      word-break: break-word;
+    }
+    .confirm-task-date {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.74rem;
+      color: var(--text-dim);
+      margin-top: 0.3rem;
+    }
+    .btn-done {
+      background: var(--done);
+      border-color: var(--done);
+      color: #0b120e;
+      font-weight: 600;
+    }
+    .btn-done:hover { background: #7fb189; border-color: #7fb189; }
 
     /* Toast Notification */
     .toast-container {
@@ -1069,6 +1104,28 @@
   </div>
 </div>
 
+<!-- Modal: Confirm Task Toggle -->
+<div class="modal-backdrop" id="confirmToggleModal" aria-hidden="true">
+  <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="confirmToggleTitle" style="max-width:420px;">
+    <div class="modal-header" style="margin-bottom:0.8rem;">
+      <h3 class="modal-title" id="confirmToggleTitle">Confirm Task Completion</h3>
+      <button type="button" class="modal-close" id="confirmToggleCloseBtn" aria-label="Close">✕</button>
+    </div>
+    <p id="confirmToggleMessage" style="font-size:0.9rem; color:var(--text-dim); line-height:1.5;">
+      Do you want to confirm marking this task as done?
+    </p>
+    <div class="confirm-task-preview" id="confirmTaskPreview">
+      <div class="confirm-task-course" id="confirmTaskCourse"></div>
+      <div class="confirm-task-title" id="confirmTaskTitle"></div>
+      <div class="confirm-task-date" id="confirmTaskDate"></div>
+    </div>
+    <div class="modal-footer" style="margin-top:1.25rem;">
+      <button type="button" class="btn" id="confirmToggleCancelBtn">Cancel</button>
+      <button type="button" class="btn btn-done" id="confirmToggleOkBtn">Yes, Mark Done</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast-container" id="toastContainer"></div>
 
 <script type="module">
@@ -1542,11 +1599,86 @@ document.getElementById('taskForm').addEventListener('submit', async (e) => {
   }
 });
 
+const confirmToggleModal = document.getElementById('confirmToggleModal');
+const confirmToggleTitle = document.getElementById('confirmToggleTitle');
+const confirmToggleMessage = document.getElementById('confirmToggleMessage');
+const confirmTaskPreview = document.getElementById('confirmTaskPreview');
+const confirmTaskCourse = document.getElementById('confirmTaskCourse');
+const confirmTaskTitle = document.getElementById('confirmTaskTitle');
+const confirmTaskDate = document.getElementById('confirmTaskDate');
+const confirmToggleOkBtn = document.getElementById('confirmToggleOkBtn');
+const confirmToggleCancelBtn = document.getElementById('confirmToggleCancelBtn');
+const confirmToggleCloseBtn = document.getElementById('confirmToggleCloseBtn');
+
+let pendingConfirmResolver = null;
+
+function closeConfirmToggleModal(confirmed) {
+  confirmToggleModal.classList.remove('open');
+  confirmToggleModal.setAttribute('aria-hidden', 'true');
+  const resolver = pendingConfirmResolver;
+  pendingConfirmResolver = null;
+  if (resolver) resolver(confirmed);
+}
+
+function requestToggleConfirmation(task, nextDone) {
+  if (pendingConfirmResolver) {
+    closeConfirmToggleModal(false);
+  }
+
+  const course = state.courses.find(c => c.code === task?.course_code) || {
+    name: task?.course_code || 'Task',
+    color: '#e3a13d'
+  };
+
+  confirmTaskPreview.style.setProperty('--course-color', course.color || '#e3a13d');
+  confirmTaskCourse.textContent = course.name || task?.course_code || '';
+  confirmTaskTitle.textContent = task?.title || '';
+  confirmTaskDate.textContent = task?.deadline_date ? `Due ${formatDate(task.deadline_date)}` : '';
+
+  if (nextDone) {
+    confirmToggleTitle.textContent = 'Confirm Task Completion';
+    confirmToggleMessage.textContent = 'Do you want to confirm marking this task as done?';
+    confirmToggleOkBtn.textContent = 'Yes, Mark Done';
+    confirmToggleOkBtn.className = 'btn btn-done';
+  } else {
+    confirmToggleTitle.textContent = 'Mark Task as Pending';
+    confirmToggleMessage.textContent = 'This task is already marked as done. Do you want to mark it as pending again?';
+    confirmToggleOkBtn.textContent = 'Yes, Mark Pending';
+    confirmToggleOkBtn.className = 'btn btn-primary';
+  }
+
+  confirmToggleModal.classList.add('open');
+  confirmToggleModal.setAttribute('aria-hidden', 'false');
+  confirmToggleOkBtn.focus();
+
+  return new Promise((resolve) => {
+    pendingConfirmResolver = resolve;
+  });
+}
+
+confirmToggleOkBtn.addEventListener('click', () => closeConfirmToggleModal(true));
+confirmToggleCancelBtn.addEventListener('click', () => closeConfirmToggleModal(false));
+confirmToggleCloseBtn.addEventListener('click', () => closeConfirmToggleModal(false));
+confirmToggleModal.addEventListener('click', (e) => {
+  if (e.target === confirmToggleModal) closeConfirmToggleModal(false);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && confirmToggleModal.classList.contains('open')) {
+    closeConfirmToggleModal(false);
+  }
+});
+
 window.handleToggleTask = async function(id, is_done) {
+  const task = state.tasks.find(t => t.id == id || t.task_uid == id);
+  if (!task) return;
+
+  const confirmed = await requestToggleConfirmation(task, is_done);
+  if (!confirmed) return;
+
   try {
     // Optimistic UI update
-    const task = state.tasks.find(t => t.id == id || t.task_uid == id);
-    if (task) task.is_done = is_done;
+    const latestTask = state.tasks.find(t => t.id == id || t.task_uid == id) || task;
+    latestTask.is_done = is_done;
     renderTasksTable();
     updateStats();
 

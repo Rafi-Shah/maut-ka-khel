@@ -484,6 +484,139 @@
     box-shadow: 0 0 0 2px var(--amber), 0 0 22px rgba(227, 161, 61, 0.35);
     background: #232d26;
   }
+
+  /* Task Completion Confirmation Modal */
+  .confirm-modal-backdrop {
+    position: fixed; inset: 0;
+    background: rgba(0, 0, 0, 0.78);
+    backdrop-filter: blur(6px);
+    z-index: 10000;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+  }
+  .confirm-modal-backdrop.open { display: flex; }
+  .confirm-modal-dialog {
+    background: #141c17;
+    border: 1px solid var(--line-strong);
+    border-radius: 14px;
+    width: 100%;
+    max-width: 420px;
+    padding: 1.35rem;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
+    animation: confirmPop 0.18s ease-out;
+  }
+  @keyframes confirmPop {
+    from { opacity: 0; transform: scale(0.96) translateY(6px); }
+    to { opacity: 1; transform: scale(1) translateY(0); }
+  }
+  .confirm-modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.75rem;
+    margin-bottom: 0.9rem;
+  }
+  .confirm-modal-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+  }
+  .confirm-modal-badge {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.95rem;
+    font-weight: 700;
+    flex-shrink: 0;
+    background: var(--done-dim);
+    color: var(--done);
+    border: 1px solid rgba(111, 158, 120, 0.35);
+  }
+  .confirm-modal-badge.undo {
+    background: var(--amber-dim);
+    color: var(--amber);
+    border-color: rgba(227, 161, 61, 0.35);
+  }
+  .confirm-modal-title {
+    font-family: 'Fraunces', serif;
+    font-size: 1.2rem;
+    font-weight: 500;
+    color: var(--text);
+    line-height: 1.2;
+  }
+  .confirm-modal-message {
+    font-size: 0.9rem;
+    color: var(--text-dim);
+    line-height: 1.5;
+    margin-bottom: 0.95rem;
+  }
+  .confirm-task-preview {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--course-color, var(--amber));
+    border-radius: 9px;
+    padding: 0.75rem 0.9rem;
+    margin-bottom: 1.2rem;
+  }
+  .confirm-task-course {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--course-color, var(--amber));
+    margin-bottom: 0.2rem;
+  }
+  .confirm-task-title {
+    font-size: 0.96rem;
+    font-weight: 500;
+    color: var(--text);
+    word-break: break-word;
+  }
+  .confirm-task-date {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    color: var(--text-dim2);
+    margin-top: 0.3rem;
+  }
+  .confirm-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+  }
+  .confirm-btn {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 0.85rem;
+    font-weight: 500;
+    padding: 0.55rem 1rem;
+    border-radius: 9px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+  }
+  .confirm-btn:hover { background: #222c26; border-color: rgba(242, 239, 232, 0.3); }
+  .confirm-btn:active { transform: scale(0.98); }
+  .confirm-btn.primary {
+    background: var(--done);
+    border-color: var(--done);
+    color: #0b120e;
+    font-weight: 600;
+  }
+  .confirm-btn.primary:hover { background: #7fb189; border-color: #7fb189; }
+  .confirm-btn.primary.undo {
+    background: var(--amber);
+    border-color: var(--amber);
+    color: #141009;
+  }
+  .confirm-btn.primary.undo:hover { background: #eab156; border-color: #eab156; }
+  .confirm-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 </style>
 </head>
 <body>
@@ -550,6 +683,31 @@
       <button type="button" class="notif-modal-close" id="closeNotifModalBtn" aria-label="Close">✕</button>
     </div>
     <div id="indexNotifContainer"></div>
+  </div>
+</div>
+
+<!-- Task Completion Confirmation Modal -->
+<div class="confirm-modal-backdrop" id="confirmToggleModal" aria-hidden="true">
+  <div class="confirm-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="confirmToggleTitle">
+    <div class="confirm-modal-header">
+      <div class="confirm-modal-title-wrap">
+        <span class="confirm-modal-badge" id="confirmToggleBadge">✓</span>
+        <div class="confirm-modal-title" id="confirmToggleTitle">Confirm Task Completion</div>
+      </div>
+      <button type="button" class="notif-modal-close" id="confirmToggleCloseBtn" aria-label="Close">✕</button>
+    </div>
+    <div class="confirm-modal-message" id="confirmToggleMessage">
+      Do you want to confirm marking this task as done?
+    </div>
+    <div class="confirm-task-preview" id="confirmTaskPreview">
+      <div class="confirm-task-course" id="confirmTaskCourse"></div>
+      <div class="confirm-task-title" id="confirmTaskTitle"></div>
+      <div class="confirm-task-date" id="confirmTaskDate"></div>
+    </div>
+    <div class="confirm-modal-actions">
+      <button type="button" class="confirm-btn" id="confirmToggleCancelBtn">Cancel</button>
+      <button type="button" class="confirm-btn primary" id="confirmToggleOkBtn">Yes, Mark Done</button>
+    </div>
   </div>
 </div>
 
@@ -707,6 +865,89 @@ function render(){
   document.getElementById('todayLabel').textContent = 'Today — ' + TODAY.getDate() + ' ' + MONTHS[TODAY.getMonth()] + ' ' + TODAY.getFullYear();
 }
 
+// Confirmation Modal for Task Toggle
+const confirmToggleModal = document.getElementById('confirmToggleModal');
+const confirmToggleBadge = document.getElementById('confirmToggleBadge');
+const confirmToggleTitle = document.getElementById('confirmToggleTitle');
+const confirmToggleMessage = document.getElementById('confirmToggleMessage');
+const confirmTaskPreview = document.getElementById('confirmTaskPreview');
+const confirmTaskCourse = document.getElementById('confirmTaskCourse');
+const confirmTaskTitle = document.getElementById('confirmTaskTitle');
+const confirmTaskDate = document.getElementById('confirmTaskDate');
+const confirmToggleOkBtn = document.getElementById('confirmToggleOkBtn');
+const confirmToggleCancelBtn = document.getElementById('confirmToggleCancelBtn');
+const confirmToggleCloseBtn = document.getElementById('confirmToggleCloseBtn');
+
+let pendingConfirmResolver = null;
+
+function formatConfirmDate(dateStr) {
+  if (!dateStr) return '';
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3) return dateStr;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  return `${String(d.getDate()).padStart(2, '0')} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+function closeConfirmModal(confirmed) {
+  confirmToggleModal.classList.remove('open');
+  confirmToggleModal.setAttribute('aria-hidden', 'true');
+  const resolver = pendingConfirmResolver;
+  pendingConfirmResolver = null;
+  if (resolver) resolver(confirmed);
+}
+
+function requestToggleConfirmation(task, nextVal) {
+  if (pendingConfirmResolver) {
+    closeConfirmModal(false);
+  }
+
+  const course = state.courses[task.course_code] || {
+    name: task.course_code || 'Task',
+    color: '#e3a13d'
+  };
+
+  confirmTaskPreview.style.setProperty('--course-color', course.color || '#e3a13d');
+  confirmTaskCourse.textContent = course.name || task.course_code || '';
+  confirmTaskTitle.textContent = task.title || '';
+  confirmTaskDate.textContent = task.deadline_date ? `Due ${formatConfirmDate(task.deadline_date)}` : '';
+
+  if (nextVal) {
+    confirmToggleBadge.textContent = '✓';
+    confirmToggleBadge.classList.remove('undo');
+    confirmToggleTitle.textContent = 'Confirm Task Completion';
+    confirmToggleMessage.textContent = 'Do you want to confirm marking this task as done?';
+    confirmToggleOkBtn.textContent = 'Yes, Mark Done';
+    confirmToggleOkBtn.classList.remove('undo');
+  } else {
+    confirmToggleBadge.textContent = '↺';
+    confirmToggleBadge.classList.add('undo');
+    confirmToggleTitle.textContent = 'Mark Task as Pending';
+    confirmToggleMessage.textContent = 'This task is already marked as done. Do you want to mark it as pending again?';
+    confirmToggleOkBtn.textContent = 'Yes, Mark Pending';
+    confirmToggleOkBtn.classList.add('undo');
+  }
+
+  confirmToggleModal.classList.add('open');
+  confirmToggleModal.setAttribute('aria-hidden', 'false');
+  confirmToggleOkBtn.focus();
+
+  return new Promise((resolve) => {
+    pendingConfirmResolver = resolve;
+  });
+}
+
+confirmToggleOkBtn.addEventListener('click', () => closeConfirmModal(true));
+confirmToggleCancelBtn.addEventListener('click', () => closeConfirmModal(false));
+confirmToggleCloseBtn.addEventListener('click', () => closeConfirmModal(false));
+confirmToggleModal.addEventListener('click', (e) => {
+  if (e.target === confirmToggleModal) closeConfirmModal(false);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && confirmToggleModal.classList.contains('open')) {
+    closeConfirmModal(false);
+  }
+});
+
 // Card click toggle
 rowsEl.addEventListener('click', async (e) => {
   const card = e.target.closest('.card');
@@ -723,7 +964,11 @@ rowsEl.addEventListener('click', async (e) => {
   if (!task) return;
 
   const nextVal = !task.is_done;
-  task.is_done = nextVal;
+  const confirmed = await requestToggleConfirmation(task, nextVal);
+  if (!confirmed) return;
+
+  const latestTask = state.tasks.find(t => t.id == id || t.task_uid == id) || task;
+  latestTask.is_done = nextVal;
   render();
 
   try {
@@ -733,7 +978,7 @@ rowsEl.addEventListener('click', async (e) => {
     }
   } catch (err) {
     console.error("Failed to sync toggle:", err);
-    task.is_done = !nextVal;
+    latestTask.is_done = !nextVal;
     render();
   }
 });
